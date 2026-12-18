@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoProcess · 电机标定自动化工作台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">AP</div>
+        <div>
+          <div class="brand-title">AutoProcess</div>
+          <div class="brand-sub">Web GUI 原型 v0.1</div>
+        </div>
+      </div>
+
+      <div class="nav-section-title">功能模块</div>
+      <nav id="module-nav" class="module-nav"></nav>
+
+      <div class="sidebar-footer">
+        <div class="env-pill">
+          <span class="dot dot-ok"></span>
+          <span id="health-text">服务连接中...</span>
+        </div>
+        <div class="env-hint">架构：本地 Python 服务 + 浏览器前端</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- 模块 06：零位数据线性拟合 -->
+      <section id="view-module-06" class="module-view">
+        <header class="page-header">
+          <div>
+            <h1>06 · 零位数据线性拟合</h1>
+            <p>读取 Excel 零位表（转速 - 零位），拟合一阶线性模型 <code>y = k·x + b</code>（等效 MATLAB Poly1）。</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-run-fit" class="btn btn-primary">执行线性拟合</button>
+          </div>
+        </header>
+
+        <!-- 参数配置卡片 -->
+        <div class="card config-card">
+          <div class="config-grid">
+            <div class="field field-wide">
+              <label for="excel-select">输入 Excel 文件</label>
+              <div class="file-input-row">
+                <select id="excel-select"></select>
+                <input id="excel-custom" type="text" placeholder="或直接输入相对/绝对路径，如 15570kds.xlsx" />
+                <label class="btn btn-secondary upload-btn">
+                  上传 .xlsx
+                  <input id="excel-upload" type="file" accept=".xlsx" hidden />
+                </label>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="sheet-name">工作表名称</label>
+              <input id="sheet-name" type="text" value="零位" />
+            </div>
+
+            <div class="field">
+              <label for="x-col">X 轴列名</label>
+              <input id="x-col" type="text" value="转速" />
+            </div>
+
+            <div class="field">
+              <label for="y-col">Y 轴列名</label>
+              <input id="y-col" type="text" value="零位" />
+            </div>
+
+            <div class="field">
+              <label for="precision">显示小数位</label>
+              <input id="precision" type="number" min="2" max="12" value="6" />
+            </div>
+          </div>
+
+          <div class="options-row">
+            <label class="checkbox-label">
+              <input id="opt-save-json" type="checkbox" checked />
+              <span>写入中间产物 <code>work/zero_position_fit.json</code></span>
+            </label>
+            <label class="checkbox-label">
+              <input id="opt-save-excel" type="checkbox" />
+              <span>导出残差表 <code>output/zero_fit_result.xlsx</code></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden"></div>
+
+        <!-- 结果展示区 -->
+        <div id="result-area" class="result-area hidden">
+          <div class="card formula-card">
+            <div class="formula-left">
+              <span class="formula-label">拟合公式</span>
+              <code id="formula-text" class="formula-code">-</code>
+            </div>
+            <div class="formula-actions">
+              <button class="btn btn-ghost btn-sm" data-copy-target="formula-text">复制公式</button>
+              <button id="btn-copy-k" class="btn btn-ghost btn-sm">复制 k</button>
+              <button id="btn-copy-b" class="btn btn-ghost btn-sm">复制 b</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">斜率 k</div>
+              <div id="kpi-k" class="kpi-value">-</div>
+              <div id="kpi-k-full" class="kpi-sub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">截距 b</div>
+              <div id="kpi-b" class="kpi-value">-</div>
+              <div id="kpi-b-full" class="kpi-sub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">决定系数 R²</div>
+              <div id="kpi-r2" class="kpi-value">-</div>
+              <div id="kpi-count" class="kpi-sub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">RMSE / SSE</div>
+              <div id="kpi-rmse" class="kpi-value">-</div>
+              <div id="kpi-sse" class="kpi-sub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">最大绝对误差</div>
+              <div id="kpi-max-err" class="kpi-value">-</div>
+              <div class="kpi-sub">|实测 - 拟合|</div>
+            </div>
+          </div>
+
+          <!-- 图表区 -->
+          <div class="charts-grid">
+            <div class="card chart-card">
+              <div class="card-title-row">
+                <h3>拟合曲线与实测散点</h3>
+                <div class="legend">
+                  <span><i class="legend-dot dot-raw"></i>实测数据</span>
+                  <span><i class="legend-line"></i>拟合直线</span>
+                </div>
+              </div>
+              <div id="chart-fit" class="chart-box"></div>
+            </div>
+
+            <div class="card chart-card">
+              <div class="card-title-row">
+                <h3>残差分布 (实测 - 拟合)</h3>
+                <div class="legend">
+                  <span><i class="legend-dot dot-pos"></i>正残差</span>
+                  <span><i class="legend-dot dot-neg"></i>负残差</span>
+                </div>
+              </div>
+              <div id="chart-residual" class="chart-box"></div>
+            </div>
+          </div>
+
+          <!-- 产物与逐点明细 -->
+          <div class="card">
+            <div class="card-title-row">
+              <h3>逐点拟合明细与输出产物</h3>
+              <div id="artifacts-bar" class="artifacts-bar"></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th id="th-x">转速</th>
+                    <th id="th-y">零位</th>
+                    <th id="th-yfit">拟合零位</th>
+                    <th>残差 (实测 - 拟合)</th>
+                  </tr>
+                </thead>
+                <tbody id="points-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 待开发模块占位视图 -->
+      <section id="view-module-planned" class="module-view hidden">
+        <header class="page-header">
+          <div>
+            <h1 id="planned-title">模块待接入</h1>
+            <p id="planned-desc">-</p>
+          </div>
+        </header>
+        <div class="card placeholder-card">
+          <div class="placeholder-badge">可扩展模块槽位</div>
+          <h2>该模块尚未接入 Web 工作台</h2>
+          <p>
+            网页端采用模块化路由设计：后续每完成一个 Python/MATLAB 模块（只需保持
+            <code>run(config, context)</code> 接口），即可在左侧新增独立标签页与配置面板，无需重构现有界面。
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

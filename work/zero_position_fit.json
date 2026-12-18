@@ -1,0 +1,14 @@
+{
+  "source_excel": "E:\\AntiGravityProjects\\AutoProcess\\15570kds.xlsx",
+  "sheet": "零位",
+  "x_col": "转速",
+  "y_col": "零位",
+  "model": "y = k * x + b",
+  "k": -0.03002631578947386,
+  "b": 2405.6105263157897,
+  "r_squared": 0.9997610622527178,
+  "rmse": 1.0706613794630653,
+  "sse": 22.926315789475076,
+  "max_abs_error": 3.600000000000364,
+  "count": 20
+}
