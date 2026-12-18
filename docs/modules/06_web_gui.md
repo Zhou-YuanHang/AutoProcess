@@ -1,13 +1,14 @@
-# 模块 05（原型）：Web GUI 工作台 (`src/web`)
+# 模块 06（原型）：Web GUI 工作台 (`src/web`)
 
 ## 1. 模块职责与入口
 
-- **职责**：提供基于浏览器的本地 Web GUI 工作台原型，通过本地 Python HTTP 服务调用各业务模块，当前已接入**模块 06（零位数据线性拟合）**，并为模块 01~04 预留了左侧导航与路由扩展槽位。
+- **职责**：提供基于浏览器的本地 Web GUI 工作台原型，通过本地 Python HTTP 服务调用各业务模块，当前已接入**模块 01（零位数据线性拟合）**，并为模块 02~05 预留了左侧导航与路由扩展槽位。
 - **后端服务入口**：`src/web/server.py`（静态资源位于 `src/web/static/`）
 - **核心函数**：
   ```python
   create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer
   ```
+- **一键启动脚本**：`start_gui.bat`（双击即可启动服务并自动打开浏览器）
 - **命令行启动**：
   ```powershell
   D:\SoftwareInstallation\Python3147\python.exe src/web/server.py
@@ -23,8 +24,9 @@
   - `GET /api/health`：健康检查。
   - `GET /api/modules`：返回已注册模块元数据列表。
   - `GET /api/files`：扫描项目根目录及 `work/uploads/` 下的 `.xlsx` 文件。
+  - `GET /api/excel/metadata?path=<excel_path>&sheet=<optional_sheet>`：读取指定 Excel 的所有工作表名及目标工作表表头列名（用于前端下拉联动）。
   - `POST /api/upload`：接收 `{ filename, content_base64 }`，将 `.xlsx` 保存到 `work/uploads/`。
-  - `POST /api/zero-position/fit`：接收 `{ input_excel, sheet_name, x_col, y_col, save_json, save_excel, output_excel }`，内部调用 `src/zero_position_fit.py` 执行计算。
+  - `POST /api/zero-position/fit`：接收 `{ input_excel, sheet_name, x_col, y_col, save_json }`，内部调用 `src/zero_position_fit.py` 执行计算。
   - `GET /api/download?path=<rel_path>`：下载 `work/` 或 `output/` 下的生成产物（禁止越权访问其他目录）。
 
 ---
@@ -35,7 +37,7 @@
   - 拟合公式 `y = k * x + b`（支持一键复制 `公式` / `k` / `b`）。
   - 拟合优度指标卡片（`k`、`b`、`R^2`、`RMSE`、`SSE`、`最大绝对误差`、`有效点数`）。
   - 离线交互式 SVG 图表：**拟合曲线与实测散点图**、**残差分布图**（支持悬停提示）。
-  - 逐点明细表与产物下载链接（`work/zero_position_fit.json`、`output/zero_fit_result.xlsx`）。
+  - 逐点明细表与产物下载链接（`work/zero_position_fit.json`）。
 
 ---
 

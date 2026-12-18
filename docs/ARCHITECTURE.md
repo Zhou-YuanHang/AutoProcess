@@ -15,13 +15,15 @@
 ```text
 原始 Excel (.xlsx)
    │
-   ▼  [模块 1: Python] Excel 数据清洗与整理
+   ├──▶ [模块 01: Python] Excel 零位数据线性拟合
    │
-   ▼  [模块 2: MATLAB -batch] 曲线拟合 + Id/Iq 电流表计算
+   ▼  [模块 02: Python] Excel 标定数据清洗与整理
    │
-   ├──▶ [模块 3: Python] 绘图（MAP 图 / 特性曲线等）
+   ▼  [模块 03: MATLAB -batch] 曲线拟合 + Id/Iq 电流表计算
    │
-   └──▶ [模块 4: Python] 更新目标 .h 头文件数组与配置宏
+   ├──▶ [模块 04: Python] 绘图（MAP 图 / 特性曲线等）
+   │
+   └──▶ [模块 05: Python] 更新目标 .h 头文件数组与配置宏
 ```
 
 ---
@@ -36,10 +38,12 @@ AutoProcess/
 │   ├── ARCHITECTURE.md              # 本文档：全局架构与约定
 │   ├── INTEGRATION_CHECKLIST.md     # 模块开发与集成进度追踪表
 │   └── modules/                     # 各模块独立说明文档
-│       ├── 01_excel_clean.md
-│       ├── 02_matlab_calc.md
-│       ├── 03_python_plot.md
-│       └── 04_header_update.md
+│       ├── 01_zero_position_fit.md
+│       ├── 02_excel_clean.md
+│       ├── 03_matlab_calc.md
+│       ├── 04_python_plot.md
+│       ├── 05_header_update.md
+│       └── 06_web_gui.md
 ├── src/                             # Python 源码（按模块划分）
 ├── matlab/                          # MATLAB .m 算法脚本
 ├── work/                            # 运行期中间产物（CSV / MAT / JSON 等，按需清理）

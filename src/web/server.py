@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import openpyxl
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -29,7 +31,6 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.zero_position_fit import (  # noqa: E402
     fit_linear,
     load_xy_from_excel,
-    save_result_to_excel,
     save_result_to_json,
 )
 
@@ -40,31 +41,31 @@ UPLOAD_DIR = WORK_DIR / "uploads"
 
 MODULES_META = [
     {
-        "id": "06",
+        "id": "01",
         "name": "零位数据线性拟合",
         "status": "ready",
         "desc": "读取 Excel 零位表（转速-零位），拟合 y = k*x + b 并输出拟合优度与残差。",
     },
     {
-        "id": "01",
+        "id": "02",
         "name": "Excel 标定数据整理",
         "status": "planned",
         "desc": "原始标定 Excel 清洗与标准中间表生成（待开发）。",
     },
     {
-        "id": "02",
+        "id": "03",
         "name": "MATLAB 曲线拟合与 Id/Iq 计算",
         "status": "planned",
         "desc": "无头调用 MATLAB -batch 执行拟合与电流表计算（待开发）。",
     },
     {
-        "id": "03",
+        "id": "04",
         "name": "Python 自动画图",
         "status": "planned",
         "desc": "生成 MAP 图与特性曲线（待开发）。",
     },
     {
-        "id": "04",
+        "id": "05",
         "name": ".h 头文件更新",
         "status": "planned",
         "desc": "回写数组与配置宏到目标 C 头文件（待开发）。",
@@ -98,6 +99,69 @@ def _list_excel_files() -> list[str]:
                     continue
                 candidates.append(item)
     return [str(p.relative_to(PROJECT_ROOT)).replace("\\", "/") for p in candidates]
+
+
+def _extract_sheet_columns(ws: Any) -> list[str]:
+    """从工作表前 10 行中提取最可能的表头列名列表（保持列顺序并去重）。"""
+    best_row: list[str] = []
+    best_score = -1
+    for row_idx, row in enumerate(ws.iter_rows(values_only=True)):
+        if row_idx > 10:
+            break
+        cells = [str(c).strip() if c is not None else "" for c in row]
+        non_empty = [c for c in cells if c]
+        if not non_empty:
+            continue
+        # 优先选择包含更多非纯数字文本单元格的行作为表头
+        text_count = sum(1 for c in non_empty if not _is_number(c))
+        score = text_count * 10 + len(non_empty)
+        if score > best_score:
+            best_score = score
+            best_row = non_empty
+
+    seen: set[str] = set()
+    unique_cols: list[str] = []
+    for col in best_row:
+        if col not in seen:
+            seen.add(col)
+            unique_cols.append(col)
+    return unique_cols
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+
+def _inspect_excel_metadata(
+    excel_path: Path, requested_sheet: str | None = None
+) -> dict[str, Any]:
+    """读取 Excel 工作簿的所有工作表名称及目标工作表的列名。"""
+    if not excel_path.exists():
+        raise FileNotFoundError(f"找不到 Excel 文件: {excel_path}")
+
+    wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+    try:
+        sheets = list(wb.sheetnames)
+        if not sheets:
+            return {"sheets": [], "active_sheet": "", "columns": []}
+        if requested_sheet and requested_sheet in sheets:
+            active_sheet = requested_sheet
+        elif "零位" in sheets:
+            active_sheet = "零位"
+        else:
+            active_sheet = sheets[0]
+        columns = _extract_sheet_columns(wb[active_sheet])
+        return {
+            "sheets": sheets,
+            "active_sheet": active_sheet,
+            "columns": columns,
+        }
+    finally:
+        wb.close()
 
 
 class AutoProcessHandler(BaseHTTPRequestHandler):
@@ -162,6 +226,21 @@ class AutoProcessHandler(BaseHTTPRequestHandler):
 
         if path == "/api/files":
             self._send_json({"status": "ok", "excel_files": _list_excel_files()})
+            return
+
+        if path == "/api/excel/metadata":
+            qs = parse_qs(parsed.query)
+            raw_path = qs.get("path", [""])[0].strip()
+            req_sheet = qs.get("sheet", [""])[0].strip() or None
+            if not raw_path:
+                self._send_error_json("缺少 path 参数")
+                return
+            try:
+                target = _resolve_workspace_path(raw_path)
+                meta = _inspect_excel_metadata(target, requested_sheet=req_sheet)
+                self._send_json({"status": "ok", "path": raw_path, **meta})
+            except Exception as exc:
+                self._send_error_json(str(exc), HTTPStatus.BAD_REQUEST)
             return
 
         if path == "/api/download":
@@ -238,10 +317,6 @@ class AutoProcessHandler(BaseHTTPRequestHandler):
         x_col = str(payload.get("x_col") or "转速").strip()
         y_col = str(payload.get("y_col") or "零位").strip()
         save_json = bool(payload.get("save_json", True))
-        save_excel = bool(payload.get("save_excel", False))
-        output_excel_raw = str(
-            payload.get("output_excel") or "output/zero_fit_result.xlsx"
-        ).strip()
 
         try:
             input_path = _resolve_workspace_path(input_raw)
@@ -259,16 +334,6 @@ class AutoProcessHandler(BaseHTTPRequestHandler):
                 artifacts["zero_position_json"] = str(
                     json_path.relative_to(PROJECT_ROOT)
                 ).replace("\\", "/")
-
-            if save_excel:
-                out_path = _resolve_workspace_path(output_excel_raw)
-                save_result_to_excel(out_path, result, x_col=x_col, y_col=y_col)
-                if _is_within(out_path, PROJECT_ROOT):
-                    artifacts["zero_position_excel"] = str(
-                        out_path.relative_to(PROJECT_ROOT)
-                    ).replace("\\", "/")
-                else:
-                    artifacts["zero_position_excel"] = str(out_path)
 
             points = [
                 {

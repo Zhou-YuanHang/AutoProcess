@@ -123,40 +123,6 @@ def fit_linear(x: np.ndarray, y: np.ndarray) -> LinearFitResult:
     )
 
 
-def save_result_to_excel(
-    output_path: Path,
-    result: LinearFitResult,
-    x_col: str,
-    y_col: str,
-) -> None:
-    """将拟合参数与逐点残差导出到新的 Excel 文件。"""
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "零位拟合结果"
-
-    ws.append([x_col, y_col, f"拟合{y_col}", "残差(实测-拟合)"])
-    for xi, yi, yfi, ri in zip(result.x, result.y, result.y_fit, result.residuals):
-        ws.append([float(xi), float(yi), float(yfi), float(ri)])
-
-    ws.cell(row=1, column=6, value="拟合模型")
-    ws.cell(row=1, column=7, value="y = k*x + b")
-    ws.cell(row=2, column=6, value="斜率 k")
-    ws.cell(row=2, column=7, value=result.k)
-    ws.cell(row=3, column=6, value="截距 b")
-    ws.cell(row=3, column=7, value=result.b)
-    ws.cell(row=4, column=6, value="R^2")
-    ws.cell(row=4, column=7, value=result.r_squared)
-    ws.cell(row=5, column=6, value="RMSE")
-    ws.cell(row=5, column=7, value=result.rmse)
-    ws.cell(row=6, column=6, value="SSE")
-    ws.cell(row=6, column=7, value=result.sse)
-    ws.cell(row=7, column=6, value="最大绝对误差")
-    ws.cell(row=7, column=7, value=result.max_abs_error)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(output_path)
-
-
 def save_result_to_json(
     json_path: Path,
     result: LinearFitResult,
@@ -196,7 +162,6 @@ def run(config: dict[str, Any], context: dict[str, Any] | None = None) -> dict[s
       - zero_position.x_col / x_col: X 列名（默认 '转速'）
       - zero_position.y_col / y_col: Y 列名（默认 '零位'）
       - work_dir: 中间产物目录（传入时写入 zero_position_fit.json）
-      - output_excel: 可选，导出拟合结果 Excel 路径
     """
     ctx = context or {}
     sub_cfg = config.get("zero_position", {})
@@ -225,12 +190,6 @@ def run(config: dict[str, Any], context: dict[str, Any] | None = None) -> dict[s
         json_path = Path(work_dir_raw) / "zero_position_fit.json"
         save_result_to_json(json_path, result, input_path, sheet_name, x_col, y_col)
         artifacts["zero_position_json"] = str(json_path)
-
-    output_excel_raw = sub_cfg.get("output_excel") or config.get("output_excel")
-    if output_excel_raw:
-        out_path = Path(output_excel_raw)
-        save_result_to_excel(out_path, result, x_col=x_col, y_col=y_col)
-        artifacts["zero_position_excel"] = str(out_path)
 
     return {
         "status": "ok",
@@ -268,9 +227,6 @@ def build_parser() -> argparse.ArgumentParser:
         "-w", "--work-dir", default=None, help="可选：写入 zero_position_fit.json 的中间目录"
     )
     parser.add_argument(
-        "-o", "--output", default=None, help="可选：导出拟合结果的 Excel 文件路径"
-    )
-    parser.add_argument(
         "--precision", type=int, default=6, help="数值显示小数位数（默认: 6）"
     )
     return parser
@@ -285,7 +241,6 @@ def main() -> None:
             "x_col": args.x_col,
             "y_col": args.y_col,
             "work_dir": args.work_dir,
-            "output_excel": args.output,
         }
     )
 

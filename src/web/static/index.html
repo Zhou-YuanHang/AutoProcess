@@ -30,11 +30,11 @@
     </aside>
 
     <main class="main-content">
-      <!-- 模块 06：零位数据线性拟合 -->
-      <section id="view-module-06" class="module-view">
+      <!-- 模块 01：零位数据线性拟合 -->
+      <section id="view-module-01" class="module-view">
         <header class="page-header">
           <div>
-            <h1>06 · 零位数据线性拟合</h1>
+            <h1>01 · 零位数据线性拟合</h1>
             <p>读取 Excel 零位表（转速 - 零位），拟合一阶线性模型 <code>y = k·x + b</code>（等效 MATLAB Poly1）。</p>
           </div>
           <div class="header-actions">
@@ -59,17 +59,17 @@
 
             <div class="field">
               <label for="sheet-name">工作表名称</label>
-              <input id="sheet-name" type="text" value="零位" />
+              <select id="sheet-name"></select>
             </div>
 
             <div class="field">
               <label for="x-col">X 轴列名</label>
-              <input id="x-col" type="text" value="转速" />
+              <select id="x-col"></select>
             </div>
 
             <div class="field">
               <label for="y-col">Y 轴列名</label>
-              <input id="y-col" type="text" value="零位" />
+              <select id="y-col"></select>
             </div>
 
             <div class="field">
@@ -82,10 +82,6 @@
             <label class="checkbox-label">
               <input id="opt-save-json" type="checkbox" checked />
               <span>写入中间产物 <code>work/zero_position_fit.json</code></span>
-            </label>
-            <label class="checkbox-label">
-              <input id="opt-save-excel" type="checkbox" />
-              <span>导出残差表 <code>output/zero_fit_result.xlsx</code></span>
             </label>
           </div>
         </div>

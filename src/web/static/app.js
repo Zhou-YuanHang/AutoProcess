@@ -1,6 +1,6 @@
 const state = {
   modules: [],
-  activeModule: "06",
+  activeModule: "01",
   lastResult: null,
 };
 
@@ -56,15 +56,15 @@ function switchModule(moduleId) {
   state.activeModule = moduleId;
   renderNav();
 
-  const view06 = $("view-module-06");
+  const view01 = $("view-module-01");
   const viewPlanned = $("view-module-planned");
   const mod = state.modules.find((m) => m.id === moduleId);
 
-  if (moduleId === "06") {
-    view06.classList.remove("hidden");
+  if (moduleId === "01") {
+    view01.classList.remove("hidden");
     viewPlanned.classList.add("hidden");
   } else if (mod) {
-    view06.classList.add("hidden");
+    view01.classList.add("hidden");
     viewPlanned.classList.remove("hidden");
     $("planned-title").textContent = `${mod.id} · ${mod.name}`;
     $("planned-desc").textContent = mod.desc;
@@ -93,6 +93,61 @@ async function loadFiles(preferPath = null) {
     } else if (data.excel_files.includes("15570kds.xlsx")) {
       select.value = "15570kds.xlsx";
     }
+  }
+}
+
+function populateSelect(selectEl, items, preferredList = [], emptyLabel = "无可用选项") {
+  const prev = selectEl.value;
+  selectEl.innerHTML = "";
+  if (!items || items.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = emptyLabel;
+    selectEl.appendChild(opt);
+    return;
+  }
+  for (const item of items) {
+    const opt = document.createElement("option");
+    opt.value = item;
+    opt.textContent = item;
+    selectEl.appendChild(opt);
+  }
+  const candidates = [...preferredList, prev].filter(Boolean);
+  const matched = candidates.find((c) => items.includes(c));
+  selectEl.value = matched || items[0];
+}
+
+async function loadExcelMetadata(requestedSheet = null) {
+  const excelPath = getSelectedExcelPath();
+  const sheetEl = $("sheet-name");
+  const xEl = $("x-col");
+  const yEl = $("y-col");
+
+  if (!excelPath) {
+    populateSelect(sheetEl, [], [], "请先选择 Excel");
+    populateSelect(xEl, [], [], "请先选择工作表");
+    populateSelect(yEl, [], [], "请先选择工作表");
+    return false;
+  }
+
+  try {
+    const params = new URLSearchParams({ path: excelPath });
+    if (requestedSheet) params.set("sheet", requestedSheet);
+    const meta = await apiJson(`/api/excel/metadata?${params.toString()}`);
+
+    populateSelect(sheetEl, meta.sheets, [meta.active_sheet, "零位"], "无工作表");
+    const cols = meta.columns || [];
+    populateSelect(xEl, cols, ["转速"], "未识别到列名");
+    const fallbackY = cols.length > 1 ? cols[1] : cols[0];
+    populateSelect(yEl, cols, ["零位", fallbackY], "未识别到列名");
+    showError("");
+    return true;
+  } catch (err) {
+    populateSelect(sheetEl, [], [], "读取失败");
+    populateSelect(xEl, [], [], "读取失败");
+    populateSelect(yEl, [], [], "读取失败");
+    showError(`读取 Excel 元数据失败：${err.message}`);
+    return false;
   }
 }
 
@@ -132,7 +187,6 @@ async function runZeroPositionFit() {
       x_col: $("x-col").value.trim() || "转速",
       y_col: $("y-col").value.trim() || "零位",
       save_json: $("opt-save-json").checked,
-      save_excel: $("opt-save-excel").checked,
     };
     const res = await apiJson("/api/zero-position/fit", {
       method: "POST",
@@ -186,7 +240,6 @@ function renderArtifacts(artifacts) {
   }
   const labels = {
     zero_position_json: "下载 JSON",
-    zero_position_excel: "下载 Excel 残差表",
   };
   for (const [key, relPath] of entries) {
     const a = document.createElement("a");
@@ -439,6 +492,7 @@ async function handleFileUpload(file) {
     });
     $("excel-custom").value = "";
     await loadFiles(res.path);
+    await loadExcelMetadata();
     showToast(`已上传: ${res.path}`);
   } catch (err) {
     showError(`上传失败：${err.message}`);
@@ -454,11 +508,12 @@ async function init() {
     $("health-text").textContent = "本地服务已就绪";
     state.modules = mods.modules || [];
     renderNav();
-    switchModule("06");
+    switchModule("01");
     await loadFiles();
+    const ok = await loadExcelMetadata();
 
     // 若默认存在 15570kds.xlsx，启动后自动运行一次展示效果
-    if ($("excel-select").value === "15570kds.xlsx") {
+    if (ok && $("excel-select").value === "15570kds.xlsx") {
       await runZeroPositionFit();
     }
   } catch (err) {
@@ -468,8 +523,15 @@ async function init() {
 }
 
 $("btn-run-fit").addEventListener("click", runZeroPositionFit);
-$("excel-select").addEventListener("change", () => {
+$("excel-select").addEventListener("change", async () => {
   $("excel-custom").value = "";
+  await loadExcelMetadata();
+});
+$("excel-custom").addEventListener("change", async () => {
+  await loadExcelMetadata();
+});
+$("sheet-name").addEventListener("change", async (e) => {
+  await loadExcelMetadata(e.target.value);
 });
 $("excel-upload").addEventListener("change", (e) => {
   const file = e.target.files?.[0];
