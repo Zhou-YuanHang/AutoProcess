@@ -2,19 +2,19 @@ clear;clc;
 format shortG
 
 %% 电机参数设置
-powerSet = 21;%kw
-torqueSet = 87;%N
-torqueStep = 2;
-speedStep = 400;
-speedSet = 8000;
-torqueCompensate = 1;
-useInitialTorqueCompensate = 0;% 0：使用实测数据计算，1：使用默认的torqueCompensate
+powerSet = 21;                  % kW
+torqueSet = 87;                 % Nm
+torqueStep = 2;                 % Nm，默认2不用动
+speedStep = 400;                % rpm
+speedSet = 8000;                % rpm
+torqueCompensate = 1;           % Nm（默认补偿值）
+useInitialTorqueCompensate = false; % 0：使用实测反电动势/拖拽数据计算，1：使用上面默认值
 
 %% Excel参数设置
 calibrationSheet = ["标定数据整理","Map数据整理","MAP数据整理"];
 
-%% 定位IdqTableMaker位置
-scriptName = mfilename("fullpath");% 不带文件后缀
+%% 定位脚本位置
+scriptName = mfilename("fullpath"); % 不带文件后缀
 
 if ~isempty(scriptName)
     [scriptPath,scriptName,~] = fileparts(scriptName);
@@ -28,7 +28,7 @@ end
 %% 读取excel
 ext = "*.xlsx";
 files = dir(ext);
-files = files(~[files.isdir]);
+files = files(~[files.isdir] & ~startsWith({files.name}, '~$'));
 
 if ~isempty(files)
     defFilePath = fullfile(files(1).folder,files(1).name);
@@ -175,7 +175,7 @@ else
         torqueCompensate = round(torqueCompensate,0);
         fprintf("取整后torqueCompensate:%.1f\n",torqueCompensate)
     else
-        fprintf("使用默认torqueCompensate:%.1f\n",torqueCompensate);
+        fprintf("使用默认torqueCompensate:%.1f\n",torqueCompensate); %#ok<*UNRCH>
     end
 
     fprintf("================================\n\n")
@@ -186,22 +186,64 @@ end
 calibrationDataIdx = find(ismember(selectedSheet,calibrationSheet),1);
 if isempty(calibrationDataIdx)
     fprintf("未在选择的Sheet里发现整理后标定数据\n")
+    return
 else
 
     calbrationDataTbl = T{calibrationDataIdx};
-    calibrationSpeed = round(calbrationDataTbl.("电机转速")/100,0)*100;
-    calibrationId = abs(calbrationDataTbl.Id)/10;
-    calibrationIq = abs(calbrationDataTbl.Iq)/10;
-    calibrationAVLTorque = calbrationDataTbl.("AVL扭矩")/10;
+    calibrationSpeed = double(round(calbrationDataTbl.("电机转速")/100,0)*100);
+    calibrationId = double(abs(calbrationDataTbl.Id)/10);
+    calibrationIq = double(abs(calbrationDataTbl.Iq)/10);
+    calibrationAVLTorque = double(calbrationDataTbl.("AVL扭矩")/10);
 
-    calibrationSpeedStep = colon(400,400,speedSet);
-    [isFound,firstSpeedStepIdx] = ismember(calibrationSpeedStep,calibrationSpeed);
-    calibrationAVLTorque(firstSpeedStepIdx(isFound)) = -torqueCompensate;
+    validCal = ~isnan(calibrationSpeed) & ~isnan(calibrationId) & ~isnan(calibrationIq) & ~isnan(calibrationAVLTorque);
+    if(~all(validCal))
+        fprintf("标定数据整理Sheet里存在空行和缺失值,");
+        fprintf("具体数据行数：%s\n", num2str(find(~validCal).'));
+        return;
+    end
 
-    % processedCalibrationData = [calibrationId,calibrationIq,calibrationAVLTorque];
+    % calibrationSpeedStep = colon(400,speedStep,speedSet);
+    % [isFound,firstSpeedStepIdx] = ismember(calibrationSpeedStep,calibrationSpeed);
+    % calibrationAVLTorque(firstSpeedStepIdx(isFound)) = -torqueCompensate;
+
+    % processedCalibrationData = [calibrationId,
+    % calibrationIq,calibrationAVLTorque];
 end
 
 %% 数据处理
 
+% 每组转速的第一个扭矩置为摩擦扭矩
+calibrationSpeedStep = colon(400,speedStep,speedSet);
+[isFound,firstSpeedStepIdx] = ismember(calibrationSpeedStep,calibrationSpeed);
+calibrationAVLTorque(firstSpeedStepIdx(isFound)) = -torqueCompensate;
+
 % 摩擦扭矩补偿
 compensatedTorque = calibrationAVLTorque+torqueCompensate;
+
+speedTable = unique(calibrationSpeed,'sorted');
+numSpeedTable = numel(speedTable);
+
+if 1
+    torqueGridMax = floor(torqueSet/torqueStep)*torqueStep;%出现截断 floor(87/2)*2=86
+else
+    torqueGridMax = ceil(torqueSet/torqueStep)*torqueStep;% ceil(87/2)*2 = 88
+end
+
+torqueGrid = 0:torqueStep:torqueGridMax;
+numTorqueCols = numel(torqueGrid);
+
+idTable = zeros(numSpeedTable,numTorqueCols);
+iqTable = zeros(numSpeedTable,numTorqueCols);
+extraCharTable = zeros(1,numSpeedTable);
+
+% for speedCnt = 1:numSpeedTable
+for speedCnt = 1:1
+    curSpeed = speedTable(speedCnt);
+    groupMask = (calibrationSpeed==curSpeed);
+
+    id = calibrationId(groupMask);
+    iq = calibrationIq(groupMask);
+    torque = compensatedTorque(groupMask);
+
+
+end
