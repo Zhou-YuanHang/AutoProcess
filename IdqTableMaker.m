@@ -98,6 +98,7 @@ if isempty(zeroIdx)
     fprintf("================零位结束================\n\n")
 else
 
+
     zeroTbl = T{zeroIdx};
     if ~all(ismember(["转速","零位"],zeroTbl.Properties.VariableNames))
         error('零位Sheet 中缺少转速或零位列，请检查表头。');
@@ -198,7 +199,7 @@ else
     validCal = ~isnan(calibrationSpeed) & ~isnan(calibrationId) & ~isnan(calibrationIq) & ~isnan(calibrationAVLTorque);
     if(~all(validCal))
         fprintf("标定数据整理Sheet里存在空行和缺失值,");
-        fprintf("具体数据行数：%s\n", num2str(find(~validCal).'));
+        fprintf("具体数据行数：%s\n程序结束\n", num2str(find(~validCal).'));
         return;
     end
 
@@ -224,10 +225,11 @@ speedTable = unique(calibrationSpeed,'sorted');
 numSpeedTable = numel(speedTable);
 
 if 1
-    torqueGridMax = floor(torqueSet/torqueStep)*torqueStep;%出现截断 floor(87/2)*2=86
+    torqueGridMax = floor(torqueSet/torqueStep)*torqueStep;% 出现截断 floor(87/2)*2=86
 else
     torqueGridMax = ceil(torqueSet/torqueStep)*torqueStep;% ceil(87/2)*2 = 88
 end
+fprintf("torqueGridMax:%.2f\n",torqueGridMax);
 
 torqueGrid = 0:torqueStep:torqueGridMax;
 numTorqueCols = numel(torqueGrid);
@@ -244,6 +246,20 @@ for speedCnt = 1:1
     id = calibrationId(groupMask);
     iq = calibrationIq(groupMask);
     torque = compensatedTorque(groupMask);
+    [torqueUnique,firstIdx,tIdx]=unique(torque,'sorted');
+
+    % BUG:如果是每个转速的第一行和第二行出现扭矩重复就无法检测repeat
+    % 因为第一行被手动置为torqueCompensate
+    numelTorqueUnique = numel(torqueUnique);
+    numelTorque = numel(torque);
+
+    if numelTorqueUnique<numelTorque
+        fprintf("%d转速出现扭矩重复\n",curSpeed)
+    end
+
+    
+
+
 
 
 end
