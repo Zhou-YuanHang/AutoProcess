@@ -1,7 +1,7 @@
 clear; clc;
 format shortG
 
-%% 电机参数设置
+%% 电机参数和输出txt设置
 powerSet = 21;                      % kW
 torqueSet = 87;                     % Nm
 torqueStep = 2;                     % Nm，默认2不用动
@@ -9,11 +9,13 @@ speedStep = 400;                    % rpm
 speedSet = 8000;                    % rpm
 torqueCompensate = 1;               % Nm（默认补偿值）
 useInitialTorqueCompensate = false; % 0：使用实测反电动势 / 拖拽数据计算，1：使用上面默认值
+outPutFileName = "IdqTable_Output.txt"; % 输出脚本名称
+
 
 %% Excel参数设置
 calibrationSheet = ["标定数据整理", "Map数据整理", "MAP数据整理"];
 
-%% 定位脚本位置
+%% 定位脚本位置和设置txt输出位置
 scriptName = mfilename("fullpath"); % 不带文件后缀
 
 if ~isempty(scriptName)
@@ -24,6 +26,8 @@ else
     warning("找不到脚本，将使用当前工作目录");
     scriptPath = pwd;
 end
+
+outPutFilePath = fullfile(scriptPath,outPutFileName);
 
 %% 读取excel
 ext = "*.xlsx";
@@ -238,7 +242,6 @@ end
 
 if hasDup
     error('检测到原始AVL扭矩存在重复值，请先根据上方提示的Excel行号处理后再运行!');
-    return
 end
 
 % 每组转速的第一个扭矩置为摩擦扭矩
@@ -250,11 +253,11 @@ calibrationAVLTorque(firstSpeedStepIdx(isFound)) = -torqueCompensate;
 compensatedTorque = calibrationAVLTorque + torqueCompensate;
 
 if 1 % TODO：暂时选取这种方式
-    torqueGridMax = floor(torqueSet / torqueStep) * torqueStep; % 出现截断 floor(87/2)*2=86
+    torqueGridMax = floor(torqueSet / torqueStep) * torqueStep; % 出现截断 floor(87/2)*2=86，原始脚本就是这种方式
 else
     torqueGridMax = ceil(torqueSet / torqueStep) * torqueStep;  % ceil(87/2)*2 = 88
 end
-fprintf("torqueGridMax:%.2f\n", torqueGridMax);
+% fprintf("torqueGridMax:%.2f\n", torqueGridMax);
 
 torqueGrid = 0:torqueStep:torqueGridMax;
 numTorqueCols = numel(torqueGrid);
@@ -270,6 +273,160 @@ for speedCnt = 1:numSpeedTable
     id = calibrationId(groupMask);
     iq = calibrationIq(groupMask);
     torque = compensatedTorque(groupMask);
-    [torqueUnique, firstIdx, tIdx] = unique(torque, 'sorted');
+    torqueUnique= unique(torque, 'sorted');
 
+    if numel(torqueUnique)<numel(torque)
+        error('转速 %d rpm 补偿后存在重复扭矩（可能是首点覆盖为 -torqueCompensate 后与后续行撞成 0 Nm），请检查原始数据!', curSpeed);
+    else
+        [torque,sortOrder] = sort(torque);
+        id = id(sortOrder);
+        iq = iq(sortOrder);
+    end
+
+    if numel(torque)<2
+        error('转速%drpm下有效数据点不足2个，无法插值', curSpeed);
+    end
+
+    if curSpeed>0
+        torquePowerLimit = powerSet*9550/curSpeed;
+    else
+        torquePowerLimit = torqueSet;
+    end
+
+    torqueLimit = min(torquePowerLimit,torqueSet);
+    torqueMax = min(max(torque), torqueLimit);
+    extraCharTable(speedCnt) = torqueMax;
+
+    torqueEnd = ceil(torqueMax/torqueStep)*torqueStep;
+    torqueEnd = min(torqueEnd,torqueGridMax);
+
+    % 开插
+    torqueActual = 0:torqueStep:torqueEnd;
+    numActual = numel(torqueActual);
+
+    idActual = interp1(torque,id,torqueActual,'linear','extrap');
+    iqActual = interp1(torque,iq,torqueActual,'linear','extrap');
+
+    idTable(speedCnt,:) = idActual(end);
+    iqTable(speedCnt,:) = iqActual(end);
+    idTable(speedCnt,1:numActual) = idActual;
+    iqTable(speedCnt,1:numActual) = iqActual;
 end
+
+speedStepMod = mod(speedTable(end),speedStep);
+
+if speedStepMod ~= 0 && numSpeedTable >= 2
+    deltaSpeed = speedTable(end) - speedTable(end - 1);
+    idTable(end, :) = idTable(end - 1, :) + (idTable(end, :) - idTable(end - 1, :)) * speedStep / deltaSpeed;
+    iqTable(end, :) = iqTable(end - 1, :) + (iqTable(end, :) - iqTable(end - 1, :)) * speedStep / deltaSpeed;
+    fprintf('末档转速 %d rpm 已线性外推对齐到 %d rpm。\n', speedTable(end), speedTable(end - 1) + speedStep);
+    speedTable(end) = speedTable(end - 1) + speedStep;
+end
+
+% 缩放 ×10 并按原规则取整（注意取整方向不同）
+idTableOut = ceil(idTable .* 10);
+iqTableOut = floor(iqTable .* 10);
+extraCharTableOut = floor(extraCharTable .* 10);
+
+
+%% 开导
+fid = fopen(outPutFilePath,'w');
+
+if fid == -1
+    error('无法打开输出文件：%s', outPutFilePath);
+end
+
+try
+
+    fprintf(fid, '  //iq_table\r\n');
+    fprintf(fid, '  {\r\n');
+
+    for spd = speedStep : speedStep : (speedTable(1) - speedStep)
+        fprintf(fid, '    //%d\r\n', spd);
+        fprintf(fid, '    {');
+        fprintf(fid, '%5d,', iqTableOut(1, 1:end-1));
+        fprintf(fid, '%5d },\r\n', iqTableOut(1, end));
+    end
+
+    for j = 1:numSpeedTable
+        fprintf(fid, '    //%d\r\n', speedTable(j));
+        fprintf(fid, '    {');
+        fprintf(fid, '%5d,', iqTableOut(j, 1:end-1));
+        if j == numSpeedTable
+            fprintf(fid, '%5d }\r\n', iqTableOut(j, end));
+        else
+            fprintf(fid, '%5d },\r\n', iqTableOut(j, end));
+        end
+    end
+    fprintf(fid, '  },\r\n');
+
+    
+    fprintf(fid, '  //id_table\r\n');
+    fprintf(fid, '  {\r\n');
+    for spd = speedStep : speedStep : (speedTable(1) - speedStep)
+        fprintf(fid, '    //%d\r\n', spd);
+        fprintf(fid, '    {');
+        fprintf(fid, '%5d,', idTableOut(1, 1:end-1));
+        fprintf(fid, '%5d },\r\n', idTableOut(1, end));
+    end
+    for j = 1:numSpeedTable
+        fprintf(fid, '    //%d\r\n', speedTable(j));
+        fprintf(fid, '    {');
+        fprintf(fid, '%5d,', idTableOut(j, 1:end-1));
+        if j == numSpeedTable
+            fprintf(fid, '%5d }\r\n', idTableOut(j, end));
+        else
+            fprintf(fid, '%5d },\r\n', idTableOut(j, end));
+        end
+    end
+    fprintf(fid, '  }\r\n');
+
+    
+    extraSpeedTable = 0 : speedStep : speedTable(end);
+    extraTableOutput = zeros(size(extraSpeedTable));
+    lowMask = extraSpeedTable < speedTable(1);
+    extraTableOutput(lowMask) = extraCharTableOut(1);
+    extraTableOutput(~lowMask) = interp1(speedTable, extraCharTableOut, extraSpeedTable(~lowMask), 'linear', 'extrap');
+
+    fprintf(fid, '//speed_table\r\n');
+    fprintf(fid, ' ');
+    fprintf(fid, '%5d,', extraSpeedTable);
+    fprintf(fid, '\r\n');
+    fprintf(fid, '//max_torque_table\r\n');
+    fprintf(fid, ' ');
+    fprintf(fid, '%5d,', round(extraTableOutput));
+    fprintf(fid, '\r\n');
+
+
+    if ~isempty(frictionTrqIdx) && exist('friction_Speed_Torque', 'var') && ~isempty(friction_Speed_Torque)
+        [fSpeedUnique, ~, fIdx] = unique(friction_Speed_Torque(:, 1), 'sorted');
+        fTrqUnique = accumarray(fIdx, friction_Speed_Torque(:, 2), [], @mean);
+
+        coggingTorqueSpeed = 0 : speedStep : speedSet;
+        coggingTorque = interp1(fSpeedUnique, fTrqUnique, coggingTorqueSpeed, 'linear', 'extrap');
+        coggingTorque = round(coggingTorque .* 10);
+
+        fprintf(fid, '//cogging_torque_speed\r\n');
+        fprintf(fid, ' ');
+        fprintf(fid, '%5d,', coggingTorqueSpeed);
+        fprintf(fid, '\r\n');
+        fprintf(fid, '//cogging_torque\r\n');
+        fprintf(fid, ' ');
+        fprintf(fid, '%5d,', coggingTorque);
+        fprintf(fid, '\r\n');
+    else
+        fprintf('未提供反电动势/摩擦扭矩数据，已跳过 cogging_torque 表输出。\n');
+    end
+
+    % 5. 输出数组维度摘要
+    idIqRows = speedTable(end) / speedStep;
+    fprintf(fid, '转速数组数:%5d,     转矩数组数:%5d,', idIqRows, numTorqueCols);
+catch ME
+    fclose(fid);
+    rethrow(ME);
+end
+fclose(fid);
+
+fprintf('输出文件已生成：%s\n', outPutFilePath);
+fprintf('转速范围：%d ~ %d rpm（%d 档，步长 %d rpm）\n', speedStep, speedTable(end), idIqRows, speedStep);
+fprintf('转矩范围：0 ~ %d Nm（%d 列，步长 %d Nm）\n', torqueGridMax, numTorqueCols, torqueStep);
