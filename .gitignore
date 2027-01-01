@@ -9,3 +9,5 @@ Agent看到这个文件夹不要读取，里面存放的是我自己测试用的
 # Files
 *.xlsx
 *.md
+*.m
+!IdqTableMaker.m
